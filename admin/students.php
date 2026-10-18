@@ -167,8 +167,8 @@ $params = [];
 $where  = "u.role = 'student'";
 if ($q !== '') {
     $like   = '%' . str_replace(['%', '_'], ['\%', '\_'], $q) . '%';
-    $where .= ' AND (u.full_name LIKE ? OR u.phone LIKE ?)';
-    $params = [$like, $like];
+    $where .= ' AND (u.full_name LIKE ? OR u.phone LIKE ? OR u.email LIKE ?)';
+    $params = [$like, $like, $like];
 }
 
 $stmt = $db->prepare(
@@ -245,7 +245,7 @@ mpc_page_head('Students', $user);
   <form method="get" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
     <div style="flex:1;min-width:240px">
       <label for="q">Search students</label>
-      <input type="search" id="q" name="q" value="<?= e($q) ?>" placeholder="Name or phone number">
+      <input type="search" id="q" name="q" value="<?= e($q) ?>" placeholder="Name, phone number or email">
     </div>
     <button type="submit">Search</button>
     <?php if ($q !== ''): ?>

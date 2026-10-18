@@ -44,28 +44,29 @@ h1,h2,h3,h4,header{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-ser
     <div style="width:100%;max-width:420px;background:#fff;border:1px solid #e2e5e4;border-radius:6px;padding:36px">
       <span style="display:inline-block;font-size:.76rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#24A68A;border-left:3px solid #24A68A;padding-left:10px;margin-bottom:14px">Student Login</span>
       <h1 style="font-size:1.6rem;font-weight:800;color:#1d1f20;margin:0 0 6px;letter-spacing:-.01em">Welcome back</h1>
-      <p style="font-size:.94rem;margin:0 0 26px">Log in to check your program status and updates.</p>
+      <p style="font-size:.94rem;margin:0 0 26px">Log in to watch your course lessons, do the exercises and see your quizzes.</p>
 
-      <!-- No action/method: there is no login endpoint yet, and a form without
-           a working handler submits natively as GET — which would put the
-           student's password in the URL bar, in browser history, and in the
-           server access log. onsubmit is bound to a real handler below. -->
-      <form onsubmit="{{ submitPreview }}">
+      <!-- A real POST to signin.php, which checks the password and answers on
+           its own server-rendered page — wrong password, "confirm your email
+           first", or straight through to the student's courses. method="post"
+           is not optional: a form that falls through to the default GET puts
+           the password in the URL bar, in browser history and in the server
+           access log. No handler is bound, so nothing here depends on the dc
+           runtime; signin.php accepts the post without a session token by
+           checking it came from this site (mpc_public_form_check). -->
+      <form method="post" action="./signin.php">
         <div style="margin-bottom:16px">
-          <label style="display:block;font-size:.85rem;font-weight:700;color:#1d1f20;margin-bottom:6px">Email or phone number</label>
-          <input type="text" required style="width:100%;padding:12px 14px;border:1px solid #e2e5e4;border-radius:6px;font-size:.95rem;color:#646965;background:#fff">
+          <label style="display:block;font-size:.85rem;font-weight:700;color:#1d1f20;margin-bottom:6px">Email address</label>
+          <input type="email" name="email" required autocomplete="username" style="width:100%;padding:12px 14px;border:1px solid #e2e5e4;border-radius:6px;font-size:.95rem;color:#646965;background:#fff">
         </div>
         <div style="margin-bottom:8px">
           <label style="display:block;font-size:.85rem;font-weight:700;color:#1d1f20;margin-bottom:6px">Password</label>
-          <input type="password" required style="width:100%;padding:12px 14px;border:1px solid #e2e5e4;border-radius:6px;font-size:.95rem;color:#646965;background:#fff">
+          <input type="password" name="password" required autocomplete="current-password" style="width:100%;padding:12px 14px;border:1px solid #e2e5e4;border-radius:6px;font-size:.95rem;color:#646965;background:#fff">
         </div>
         <div style="text-align:right;margin-bottom:22px">
-          <a href="./mpc-forgot-password.html" style="font-size:.85rem;font-weight:600;text-decoration:none">Forgot password?</a>
+          <a href="./forgot-password.php" style="font-size:.85rem;font-weight:600;text-decoration:none">Forgot password, or never had one?</a>
         </div>
         <button type="submit" style="width:100%;display:inline-block;padding:13px 26px;border-radius:6px;font-weight:700;font-size:.95rem;background:#24A68A;color:#fff;border:2px solid #24A68A;cursor:pointer" style-hover="background:#1C8570;border-color:#1C8570">Log In</button>
-        <sc-if value="{{ showPreviewNotice }}">
-          <p style="margin-top:14px;font-size:.9rem;font-weight:600;color:#c0392b">Student login is not connected yet, so nothing was submitted. <strong>MPC staff:</strong> the office system is at <a href="./office/admin/login.php" style="font-weight:700">mpc.so/office</a>. To ask about enrollment, use the <a href="index.html#apply-form" style="font-weight:700">enrollment form</a> or call +252 770 51 90 98.</p>
-        </sc-if>
       </form>
 
       <div style="display:flex;align-items:center;gap:12px;margin:24px 0">
@@ -98,12 +99,12 @@ h1,h2,h3,h4,header{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-ser
       </sc-if>
 
       <!-- Staff route out of here.
-           This page is the STUDENT login and has no account system behind it,
-           which is honest but unhelpful to the one group who does have accounts:
-           the office. "Log In" in the nav is the only login-shaped thing on the
-           whole site, so staff land here, try their credentials, and are told
-           nothing was submitted - which reads as broken software rather than as
-           the wrong door. It cost real time before this link existed.
+           This page is the STUDENT login, and it refuses office accounts with
+           the same "does not match" a wrong password gets (lib/auth.php,
+           mpc_password_check). "Log In" in the nav is the only login-shaped
+           thing on the whole site, so staff land here first; without this link
+           a correct office password refused at the student door reads as
+           broken software rather than as the wrong door.
 
            The office tool being findable is not a weakness: it is password
            protected, rate limited, and refuses any account that is not staff. -->
@@ -116,7 +117,7 @@ h1,h2,h3,h4,header{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-ser
       </div>
 
       <div style="border-top:1px solid #e2e5e4;margin-top:20px;padding-top:20px;text-align:center;font-size:.9rem">
-        New to MPC? <a href="./mpc-register.html" style="font-weight:700;text-decoration:none">Create an account</a>
+        New to MPC? <a href="./register.php" style="font-weight:700;text-decoration:none">Create a student account</a>
       </div>
     </div>
   </div>
@@ -129,25 +130,16 @@ class Component extends DCLogic {
   // redirects here with ?error=<message> when a sign-in could not complete, and
   // the message is written by the server — the browser never composes one, so
   // this page cannot invent a reason the server did not give.
+  //
+  // The password form has no handler on purpose: it posts natively to
+  // signin.php, and every answer — success included — comes from the server.
+  // This page never says "welcome back" on its own: a message is not a login.
   state = {
-    showPreviewNotice: false,
     googleError: new URLSearchParams(window.location.search).get('error') || ''
-  };
-
-  // Blocks the native submit and says plainly that nothing was sent. Still true
-  // of the PASSWORD form: Google sign-in now works and has a real endpoint, but
-  // nothing accepts an email and password from a student — there is no student
-  // password anywhere in the system to check one against. Do not replace this
-  // with a green "welcome back": a message is not a login.
-  submitPreview = (event) => {
-    event.preventDefault();
-    this.setState({ showPreviewNotice: true });
   };
 
   renderVals() {
     return {
-      submitPreview: this.submitPreview,
-      showPreviewNotice: this.state.showPreviewNotice,
       googleError: this.state.googleError
     };
   }

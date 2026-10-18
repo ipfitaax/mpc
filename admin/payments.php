@@ -131,7 +131,7 @@ if (! $intakes) {
     <div style="flex:1;min-width:240px">
       <label for="q">Find the student</label>
       <input type="search" id="q" name="q" value="<?= e($q) ?>" autofocus
-             placeholder="Name or phone number">
+             placeholder="Name, phone number or email">
     </div>
     <button type="submit">Find</button>
   </form>
@@ -159,6 +159,7 @@ if (! $intakes) {
           <span>
             <strong><?= e($m['full_name']) ?></strong>
             <?= $m['phone'] ? ' &middot; ' . e($m['phone']) : '' ?>
+            <?= $m['email'] ? ' &middot; ' . e($m['email']) : '' ?>
             <?php if ($m['intakes']): ?>
               <div class="muted"><?= e($m['intakes']) ?></div>
             <?php endif; ?>

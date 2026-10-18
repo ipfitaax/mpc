@@ -154,17 +154,19 @@ $phpDay === $dbDay
     ? pass('PHP and MySQL agree on the hour', $dbDay)
     : fail('PHP and MySQL agree on the hour', "php=$phpDay mysql=$dbDay");
 
-// Fourteen tables, and only fourteen. If future.sql has been loaded by accident,
+// Nineteen tables, and only nineteen. If future.sql has been loaded by accident,
 // say so: it is not harmful in itself, but the database no longer matches what
-// ledger.sql builds — and for the six assessment tables it is actively
-// misleading, because future.sql creates them in the OLD shape. A database in
-// that state loads the quiz screens and then dies with "Unknown column
-// 'created_by'" on the first save. See migrations/004-assessment.sql, which
-// opens with how to check for and clear exactly that.
-$expected = ['courses', 'enrollments', 'intakes', 'intake_instructors',
-             'login_attempts', 'payments', 'quizzes', 'quiz_answers',
-             'quiz_attempts', 'quiz_options', 'quiz_questions',
-             'social_accounts', 'users', 'verify_attempts'];
+// ledger.sql builds — and for the tables that have since graduated it is
+// actively misleading, because future.sql created them in the OLD shape. A
+// database in that state loads the quiz screens and then dies with "Unknown
+// column 'created_by'" on the first save, or the lessons screen with "Unknown
+// column 'youtube_id'". migrations/004 and 006 both open with how to check for
+// and clear exactly that.
+$expected = ['courses', 'email_verifications', 'enrollments', 'intakes',
+             'intake_instructors', 'lesson_progress', 'lessons',
+             'login_attempts', 'modules', 'password_resets', 'payments',
+             'quizzes', 'quiz_answers', 'quiz_attempts', 'quiz_options',
+             'quiz_questions', 'social_accounts', 'users', 'verify_attempts'];
 $tables = $db->query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()"
 )->fetchAll(PDO::FETCH_COLUMN);

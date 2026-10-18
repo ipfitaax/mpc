@@ -13,8 +13,9 @@
  *
  * The rule underneath both versions is the same one, and it is worth keeping
  * where the next person to change this file will read it: this page says what is
- * actually here. Not what is planned, not "coming soon" tiles. Recordings and
- * fee statements are still not built, and this page does not imply they are.
+ * actually here. Not what is planned, not "coming soon" tiles. Online lessons
+ * now exist and this page points at them; class recordings and fee statements
+ * are still not built, and this page does not imply they are.
  *
  * It also still serves its original second purpose. The public pages are static
  * .html rendered in the browser and cannot show a signed-in state, so this is
@@ -28,6 +29,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/quiz.php';
+require_once __DIR__ . '/lib/lessons.php';
 require_once __DIR__ . '/lib/student-page.php';
 
 mpc_session_start();
@@ -64,6 +66,7 @@ $enrollments = $stmt->fetchAll();
 // student's proof that signing in worked at all (see the note at the top), so it
 // is the last page that should be the one to break.
 $quizzes = mpc_quiz_tables_present() ? mpc_student_quiz_list((int) $user['id']) : [];
+$online  = mpc_lessons_tables_present() ? mpc_student_courses((int) $user['id']) : ['enrolled' => [], 'preview' => []];
 
 mpc_student_page_head('Your account', $user, 'account.php');
 ?>
@@ -107,6 +110,23 @@ mpc_student_page_head('Your account', $user, 'account.php');
 </div>
 
 <div class="card">
+  <h2>Online lessons</h2>
+  <?php if ($online['enrolled']): ?>
+    <p style="margin-bottom:0">
+      <a href="./learn.php">Go to my courses</a> &mdash;
+      <?= count($online['enrolled']) ?> course<?= count($online['enrolled']) === 1 ? '' : 's' ?> with lessons.
+    </p>
+  <?php else: ?>
+    <p style="margin-bottom:0">
+      None of your courses has online lessons yet.
+      <?php if ($online['preview']): ?>
+        There are <a href="./learn.php">free lessons</a> you can watch before enrolling.
+      <?php endif; ?>
+    </p>
+  <?php endif; ?>
+</div>
+
+<div class="card">
   <h2>Quizzes</h2>
   <?php if ($quizzes): ?>
     <p style="margin-bottom:0">
@@ -126,9 +146,9 @@ mpc_student_page_head('Your account', $user, 'account.php');
 <div class="card">
   <h2>What is not here</h2>
   <p style="margin-bottom:0">
-    Course materials, class recordings and fee statements are not built. This
-    page is not hiding them from you &mdash; they do not exist yet. For anything
-    about fees or enrolment, call <strong>+252 770 51 90 98</strong>.
+    Class recordings and fee statements are not built. This page is not hiding
+    them from you &mdash; they do not exist yet. For anything about fees or
+    enrolment, call <strong>+252 770 51 90 98</strong>.
   </p>
 </div>
 

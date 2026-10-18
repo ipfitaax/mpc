@@ -54,6 +54,7 @@ const MPC_NAV = [
     'students.php'    => ['Students',    ['staff', 'admin']],
     'intakes.php'     => ['Intakes',     ['staff', 'admin']],
     'quizzes.php'     => ['Quizzes',     ['instructor', 'staff', 'admin']],
+    'lessons.php'     => ['Lessons',     ['instructor', 'staff', 'admin']],
     'courses.php'     => ['Courses',     ['admin']],
     'instructors.php' => ['Instructors', ['admin']],
 ];

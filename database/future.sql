@@ -5,19 +5,21 @@
 -- here. It is a design, kept because the reasoning in it was paid for and
 -- would be rewritten worse from memory in a year.
 --
--- The fourteen tables that DO exist live in `ledger.sql`. No table is defined in
+-- The nineteen tables that DO exist live in `ledger.sql`. No table is defined in
 -- both files. When one of these graduates — when there is code that reads and
 -- writes it — move the CREATE TABLE and its comments across, do not copy them.
 -- Two definitions of one table is how they drift. `social_accounts` is the
 -- worked example: it left this file the day api/auth/google started writing it.
+-- Five more followed the day students could register and watch lessons:
+-- email_verifications, password_resets, modules, lessons, lesson_progress.
 --
 -- These depend on `users`, `courses`, `intakes` and `enrollments` from
 -- ledger.sql, so that file comes first if this one is ever run.
 --
 -- WHAT IS HERE
---   people        instructor profiles, email verification, password resets
---   catalogue     modules, lessons, recordings
---   study         lesson progress, attendance
+--   people        instructor profiles
+--   catalogue     recordings
+--   study         attendance
 --   awards        certificates
 --   admin         enquiries from the public site, newsletter subscribers
 --
@@ -53,38 +55,9 @@ CREATE TABLE instructor_profiles (
 -- ENUM — no code implements them — but the table itself is real, so it is not
 -- described here any more.
 
--- Email verification links.
---
--- Only the HASH of the token is stored. If the database is ever read by
--- someone who should not have it, the rows are useless: a hash cannot be put
--- back into a URL. Same reasoning as password_hash.
-CREATE TABLE email_verifications (
-  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id    BIGINT UNSIGNED NOT NULL,
-  token_hash CHAR(64)        NOT NULL,   -- sha256 of the token in the emailed link
-  expires_at DATETIME        NOT NULL,   -- 24 hours is plenty
-  used_at    DATETIME        NULL,       -- set on first use; a link works once
-  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_verify_token (token_hash),
-  KEY ix_verify_user (user_id),
-  CONSTRAINT fk_verify_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE password_resets (
-  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id    BIGINT UNSIGNED NOT NULL,
-  token_hash CHAR(64)        NOT NULL,
-  expires_at DATETIME        NOT NULL,   -- 1 hour
-  used_at    DATETIME        NULL,
-  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_reset_token (token_hash),
-  KEY ix_reset_user (user_id),
-  CONSTRAINT fk_reset_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- email_verifications and password_resets GRADUATED. They now live in
+-- ledger.sql, written by lib/student-auth.php, the day students could register
+-- with an email and a password of their own.
 
 
 -- ===========================================================================
@@ -96,35 +69,11 @@ CREATE TABLE password_resets (
 -- It left this file the day instructor scoping stopped being a comment and
 -- became a check.
 
-CREATE TABLE modules (
-  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  course_id     BIGINT UNSIGNED NOT NULL,
-  title         VARCHAR(160)    NOT NULL,
-  summary       VARCHAR(400)    NULL,
-  position      SMALLINT        NOT NULL DEFAULT 0,
+-- modules and lessons GRADUATED. They now live in ledger.sql, written by
+-- admin/lessons.php and read by lesson.php. `lessons` changed on the way
+-- across — it gained youtube_id, is_published and quiz_id — and ledger.sql
+-- argues each of those rather than this note.
 
-  PRIMARY KEY (id),
-  KEY ix_modules_course (course_id, position),
-  CONSTRAINT fk_modules_course FOREIGN KEY (course_id) REFERENCES courses (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE lessons (
-  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  module_id        BIGINT UNSIGNED NOT NULL,
-  title            VARCHAR(160)    NOT NULL,
-  body             MEDIUMTEXT      NULL,       -- notes, instructions, links
-  duration_minutes SMALLINT UNSIGNED NULL,
-  position         SMALLINT        NOT NULL DEFAULT 0,
-
-  -- One lesson per course can be free so a prospective student can see the
-  -- teaching before paying. Costs nothing and answers "what is it actually
-  -- like" better than any amount of marketing copy.
-  is_free_preview  TINYINT(1)      NOT NULL DEFAULT 0,
-
-  PRIMARY KEY (id),
-  KEY ix_lessons_module (module_id, position),
-  CONSTRAINT fk_lessons_module FOREIGN KEY (module_id) REFERENCES modules (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Class recordings.
 --
@@ -140,6 +89,10 @@ CREATE TABLE lessons (
 -- `visibility` is the access rule the app enforces before it hands the URL
 -- out. An unlisted URL is not a secret once it is shared, so treat this as a
 -- convenience, not protection.
+--
+-- Note `lessons` now lives in ledger.sql, which already chose unlisted YouTube
+-- for the lesson videos themselves (see `lessons.youtube_id`). A recording is
+-- the CLASS's video of a day — one intake's — where a lesson is the course's.
 CREATE TABLE recordings (
   id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   intake_id    BIGINT UNSIGNED NOT NULL,      -- a recording belongs to a class, not a course
@@ -163,17 +116,9 @@ CREATE TABLE recordings (
 -- STUDY
 -- ===========================================================================
 
-CREATE TABLE lesson_progress (
-  user_id      BIGINT UNSIGNED NOT NULL,
-  lesson_id    BIGINT UNSIGNED NOT NULL,
-  completed_at DATETIME        NULL,
-  updated_at   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-
-  PRIMARY KEY (user_id, lesson_id),
-  KEY ix_progress_lesson (lesson_id),
-  CONSTRAINT fk_prog_user   FOREIGN KEY (user_id)   REFERENCES users (id)   ON DELETE CASCADE,
-  CONSTRAINT fk_prog_lesson FOREIGN KEY (lesson_id) REFERENCES lessons (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- lesson_progress GRADUATED to ledger.sql with lessons. It lost `updated_at`
+-- and its completed_at became NOT NULL on the way: a row now means "finished",
+-- and un-finishing deletes it, so there is no second state to time-stamp.
 
 -- Attendance, because the certificate rules in the content plan depend on it
 -- ("awarded according to clearly stated attendance, assessment and completion

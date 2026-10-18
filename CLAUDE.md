@@ -86,11 +86,14 @@ form in `mpc-register.html`. Each has `name` attributes matching the PHP field
 names, the hidden `website` honeypot, a disabled/relabelled button while
 sending, and a message rendered green on confirmed success or red on failure.
 
-The **password** form on `mpc-login.html`, and `mpc-forgot-password.html`, have
-**no endpoint** — nothing accepts a student's email and password, because no
-student has a password to check one against. Their handlers block the submit and
-say plainly that nothing was sent. Do not replace those with a green "welcome
-back": a message is not a login.
+The **password** form on `mpc-login.html` and the form on
+`mpc-forgot-password.html` are the exception to `api-form.js`: they are plain
+`method="post"` forms to `signin.php` and `forgot-password.php`, with no handler
+bound, and the answer is rendered by the PHP page. A static page cannot show a
+server's "confirm your email first" without JavaScript in the login path. Those
+two endpoints accept a post without a session token only when the browser says
+it came from this site (`mpc_public_form_check()`). `mpc-register.html` is still
+the enrolment **enquiry**; a login is `register.php`, and each links to the other.
 
 ## Google sign-in
 
@@ -132,10 +135,10 @@ from anywhere else — a JS sign-in button posting one — full JWKS verificatio
 becomes mandatory. `mpc_google_claims_from_code()` takes a code and never a
 token so the shape of the API keeps that honest.
 
-`account.php` is the whole signed-in area: it names the student and offers a
-sign-out, and states plainly that there is no portal behind it. Do not dress it
-up with empty dashboard cards — that is "a message is not a login" pointing the
-other way.
+`account.php` names the student, their enrolments, and what is actually behind
+the login — lessons, quizzes — and says plainly what is not built (recordings,
+fee statements). Do not dress it up with empty dashboard cards — that is "a
+message is not a login" pointing the other way.
 
 Note for any form added later: a string `onsubmit="…"` does not work here. The
 runtime maps `onsubmit` to React's `onSubmit`, and React ignores a string
@@ -195,10 +198,11 @@ person answering the phone needs the student to be able to read out what the
 screen said.
 
 **Instructors** can now sign in. `MPC_OFFICE_ROLES` in `lib/auth.php` is one
-list read by three files that must never disagree: it is who may hold a
-password, who `lib/oauth.php` refuses a Google identity, and who reaches the
-quiz screens. Adding a role to it has two consequences and the second is easy to
-miss — it can sign in, *and* it stops being reachable by Google.
+list read by four files that must never disagree: it is who signs in at the
+office door, who `lib/oauth.php` refuses a Google identity, who reaches the quiz
+and lesson screens, and who `lib/student-auth.php` refuses a reset link. Adding
+a role to it has two consequences and the second is easy to miss — it can sign
+in, *and* it stops being reachable by Google or by any student email.
 
 Instructors are scoped to their own classes through `intake_instructors`,
 assigned on the Intakes screen. An instructor assigned to nothing may author
@@ -220,6 +224,65 @@ application holds no `DELETE` on `quiz_attempts` and neither `UPDATE` nor
 `DELETE` on `quiz_answers` — the `payments` argument, one size down. A student
 who deserves another chance is given another attempt, which leaves both sittings
 on the record.
+
+## Online courses: student accounts and lessons
+
+Students register with an email and a password of their own (`register.php`),
+confirm the address from an emailed link (`verify-email.php`), sign in
+(`signin.php`), and watch lessons (`learn.php` → `course.php` → `lesson.php`).
+`forgot-password.php` / `reset-password.php` is also how a student recorded at
+the desk, or a Google-only one, chooses a first password — finishing it confirms
+the email. Instructors and staff write the material on `admin/lessons.php`.
+`lib/student-auth.php` and `lib/lessons.php` hold every rule; the pages render.
+
+**Creating an account is not enrolling.** Lessons open through the same gate as
+quizzes — `mpc_student_course_gate()` in `lib/quiz.php`, one function for both,
+so the two can never disagree about "paid up". An online student is enrolled on
+an intake the office names "Online", and paid at the desk or by mobile money as
+any other student; the Payments and Students screens search by email so the
+money lands on the account the student registered, not a second record.
+
+Rules that are load-bearing, each with a test that fails when removed:
+
+1. **Registering never touches an existing account** — not its password, name
+   or phone. The owner is emailed and pointed at forgot-password, which proves
+   the inbox before anything is set. It deliberately does *not* re-send a
+   confirmation link to an unconfirmed account: someone else may have
+   registered it with their own password and be waiting for that click.
+2. **Office accounts get no student emails and no student door.** No reset or
+   confirmation link, and `mpc_attempt_student_login()` passes `['student']`
+   to the shared `mpc_password_check()`, never `MPC_OFFICE_ROLES`. An email
+   that can set an office password is a way into the money ledger.
+3. **No sign-in before the email is confirmed.** Opening the link confirms it
+   but does not sign anyone in — mail scanners open links.
+4. **A lesson's video id and notes never reach a browser that may not watch.**
+   `mpc_lesson_for_student()` strips them from the row before returning it;
+   `mpc_course_outline()` never selects them at all.
+5. **Email links are never built from the Host header alone** —
+   `mpc_site_url()`. A forged Host would mail a genuine reset token inside a
+   link to someone else's site. `site_url` in the config overrides it.
+
+Passwords: at least 10 characters, at most 72 bytes (bcrypt ignores the rest),
+not on the local common list, not containing the address or name, and checked
+against Have I Been Pwned's k-anonymity range API — which **fails open** so a
+slow third party never blocks a registration. No composition rules, on purpose
+(NIST 800-63B). Tokens are 32 random bytes stored as sha256, single-use, spent
+by one conditional `UPDATE` so two clicks cannot both win; verification lasts
+24 hours, reset one hour, three links per person per hour.
+
+**Videos are unlisted YouTube, decided 2026-10-18.** Stored as the 11-character
+id only — never the pasted URL — and embedded from youtube-nocookie.com. Be
+honest about the limit, as `ledger.sql` is: the *page* is gated, the video is
+not, and a paying student can pass the link on. The move when that matters is
+a host with signed, expiring URLs (Bunny Stream, Vimeo).
+
+Not done, and recorded as a decision: a password reset does not end the
+student's other sessions (PHP file sessions cannot be listed per user). And
+every student sign-in now also sends the office a `mpc_notify_login()` email —
+turn that off with `MPC_LOGIN_NOTIFY_TO` if the inbox fills.
+
+`MPC_TESTING` (defined only by `tests/bootstrap.php`) is the one test seam: it
+sends student mail to `$GLOBALS['mpc_test_outbox']` and skips the breach check.
 
 ## Courses and instructors
 
@@ -253,22 +316,26 @@ are in `lib/catalogue.php` and `lib/instructors.php`; the pages only render.
 what is only designed. **No table is defined in both.** When a table graduates,
 move its `CREATE TABLE` and its comments across; do not copy them.
 
-- **`ledger.sql`** — the fourteen tables that are real: `users`,
-  `social_accounts`, `courses`, `intakes`, `enrollments`, `payments`,
-  `intake_instructors`, `quizzes`, `quiz_questions`, `quiz_options`,
-  `quiz_attempts`, `quiz_answers`, `login_attempts`, `verify_attempts`. Run this
+- **`ledger.sql`** — the nineteen tables that are real: `users`,
+  `social_accounts`, `email_verifications`, `password_resets`, `courses`,
+  `intakes`, `enrollments`, `payments`, `intake_instructors`, `quizzes`,
+  `quiz_questions`, `quiz_options`, `quiz_attempts`, `quiz_answers`, `modules`,
+  `lessons`, `lesson_progress`, `login_attempts`, `verify_attempts`. Run this
   on a fresh database and you are done; it is the current state, hardening
   included.
-- **`future.sql`** — the other eleven (modules, lessons, recordings,
-  attendance, certificates, enquiries). **Nothing creates these** and no PHP
-  touches them. Kept because the reasoning in them was paid for.
+- **`future.sql`** — the other six (instructor profiles, recordings,
+  attendance, certificates, enquiries, newsletter subscribers). **Nothing
+  creates these** and no PHP touches them. Kept because the reasoning in them
+  was paid for.
   `social_accounts` is the worked example of graduation: it moved to
   `ledger.sql` the day `api/auth/google` started writing it, and `future.sql`
   keeps only a one-line note saying where it went. The six assessment tables
   followed the same route the day students could sit a paper — two of them
   changed on the way across (`quizzes` lost `lesson_id`, `quiz_questions` lost
   `short_text`), and both changes are argued in `ledger.sql` rather than in the
-  note left behind.
+  note left behind. Five more graduated with online courses; `lessons` gained
+  `youtube_id`, `is_published` and `quiz_id` (the lesson→exercise link lives on
+  the lesson, not as `quizzes.lesson_id`).
 - **`migrations/001-ledger-hardening.sql`** — carries a database built from the
   old `schema.sql` up to `ledger.sql`. Do not run it *and* `ledger.sql`.
 - **`migrations/004-assessment.sql`** — adds the six assessment tables to an
@@ -280,6 +347,11 @@ move its `CREATE TABLE` and its comments across; do not copy them.
   for as long as it takes someone to think of it.
 - **`migrations/005-office-management.sql`** — one GRANT, `UPDATE` on
   `courses`, no table changes. Same caveat as 004: edit the user name, then run it.
+- **`migrations/006-online-courses.sql`** — the five online-course tables, and
+  GRANTs that are part of it (skip them and the confirmation link fails with a
+  privileges error, so nobody can ever sign in). **Read its section 0 first:**
+  a database that once ran `future.sql` has these tables in the old shape, and
+  they must be checked empty and dropped before the CREATEs.
 
 Local dev database is **`mpc_db`** on XAMPP, which is **MariaDB 10.4**, not
 MySQL. That distinction matters: `CHECK` constraints are enforced on MariaDB
@@ -332,8 +404,12 @@ The suite has been mutation-checked. Reverting the payments foreign key to
 and making `months_paid` round up fails 1. On the quiz side: adding `is_correct`
 to the paper query fails 1, counting only submitted attempts fails 2, giving
 partial credit on multi-select fails 2, removing the payment gate fails 1, and
-granting the application `DELETE` on `quiz_attempts` fails 1. A suite that
-passes proves nothing until it has been shown to fail.
+granting the application `DELETE` on `quiz_attempts` fails 1. On online
+courses: leaving the video id on a refused lesson fails 2, issuing reset links
+to office roles fails 1, signing in before confirming fails 1, building links
+from the Host header fails 1, and re-sending a confirmation link to an existing
+unconfirmed account fails 1. A suite that passes proves nothing until it has
+been shown to fail.
 
 That last exercise earned its keep immediately: the abandoned-attempt test
 passed against a deliberately broken implementation, because it set
@@ -426,7 +502,19 @@ printf 'deployed:   %s\nlocal HEAD: %s\n' "$(printf '%s\n' "$STAMP" | head -1)" 
 #   api/auth/google/start.php   302 to accounts.google.com when configured,
 #                                     503 when the config has no google block.
 #                                     500 means lib/oauth.php did not deploy.
-for p in account.php quizzes.php "quiz.php?id=1" api/auth/google/start.php; do
+#   learn.php, course.php, lesson.php  302 to signin.php likewise. A 200 on
+#                                     lesson.php would be a paid lesson served
+#                                     to nobody; a 500 means lib/lessons.php
+#                                     did not deploy.
+for p in account.php quizzes.php "quiz.php?id=1" api/auth/google/start.php \
+         learn.php "course.php?id=1" "lesson.php?id=1"; do
+  printf "%-28s %s\n" "/$p" "$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://mpc.so/$p")"
+done
+
+# The public account pages: all 200. signin.php and forgot-password.php are
+# where mpc-login.html and mpc-forgot-password.html POST, so a 404 on either
+# is the site's Log In button failing after the student has typed a password.
+for p in signin.php register.php forgot-password.php verify-email.php reset-password.php; do
   printf "%-28s %s\n" "/$p" "$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://mpc.so/$p")"
 done
 
@@ -516,10 +604,20 @@ line long: `UPDATE` on `courses`, for the Courses screen. Skip it and adding a
 course works while changing one fails with a privileges error. That reads as a
 bug in the edit branch, and it is not one.
 
+`database/migrations/006-online-courses.sql` is the online-courses chore, and
+the worst of the three to forget: without the tables `learn.php` says "not
+switched on yet", but **with the tables and without the GRANTs**, registration
+succeeds and every confirmation link then fails — so students register and can
+never sign in. Read its section 0 before running it. Once it is in, register a
+test account with a real inbox and click the link: it is the only check that
+proves mail leaves the host (`mail()` from `info@mpc.so`) as well as that the
+grants are right.
+
 The code survives the gap rather than crashing through it:
-`mpc_quiz_tables_present()` in `lib/quiz.php` names the migration on the office
-screens and tells students the feature is not switched on yet. That is a
-courtesy, not a substitute for running it.
+`mpc_quiz_tables_present()` in `lib/quiz.php` and `mpc_lessons_tables_present()`
+in `lib/lessons.php` name the migration on the office screens and tell students
+the feature is not switched on yet. That is a courtesy, not a substitute for
+running it.
 
 `bin/` and `database/` are still **not** deployed and should stay that way.
 cPanel clones the repo to `~/repositories/mpc`, so they are already on the host

@@ -52,10 +52,16 @@ const MPC_LOGIN_NOTIFY_FROM = 'info@mpc.so';
  * disagree: mpc_attempt_login() below admits exactly these roles, lib/oauth.php
  * REFUSES exactly these roles a Google identity, and lib/quiz.php gates the
  * office quiz screens on them. Those three are the same set seen from three
- * directions — "who may hold a password", "who may not use Google", "who works
- * here" — and the day they are three separate arrays is the day someone adds a
- * role to one and creates an account that has office access and is enterable
- * through somebody's Gmail.
+ * directions — "who signs in at the office door", "who may not use Google",
+ * "who works here" — and the day they are three separate arrays is the day
+ * someone adds a role to one and creates an account that has office access and
+ * is enterable through somebody's Gmail.
+ *
+ * Students hold passwords too, since online courses (lib/student-auth.php), but
+ * through a different door that passes ['student'] to mpc_password_check() and
+ * never this list. lib/student-auth.php also refuses these roles a password
+ * reset link, for the same reason Google is refused them: an email that can
+ * set an office password is an email that can reach the money ledger.
  *
  * `instructor` is on this list, and it was added the day instructors got quiz
  * screens. Before that the role existed in the users ENUM and nothing read it.
@@ -458,23 +464,59 @@ function mpc_client_ip(): ?string
  */
 function mpc_attempt_login(string $email, string $password): ?string
 {
+    [$user, $error] = mpc_password_check($email, $password, MPC_OFFICE_ROLES);
+
+    if ($error !== null) {
+        return $error;
+    }
+
+    // New session id on privilege change, and last_login_at, both in the one
+    // helper the Google route also goes through.
+    mpc_establish_session((int) $user['id']);
+    mpc_log_login_attempt(trim($email), (int) $user['id'], true);
+
+    return null;
+}
+
+/**
+ * Checks an email and password against accounts holding one of $roles.
+ *
+ * Returns [user row, null] on a match, or [null, message for the visitor].
+ * It does NOT sign anybody in — the two callers differ in what has to be true
+ * before they do (a student must also have confirmed their email), so each
+ * calls mpc_establish_session() itself.
+ *
+ * ONE FUNCTION FOR BOTH DOORS, and the role list is a parameter rather than a
+ * second copy of this body. The office door passes MPC_OFFICE_ROLES and the
+ * student door passes ['student'], so a student password can never open the
+ * office and an office password can never open a student session. Every
+ * property below — the identical message for a wrong password and an unknown
+ * address, the timing-equal rejection, the rate limit — is the kind of thing a
+ * copy forgets, and it would be the newer door that forgot it.
+ *
+ * An account of the wrong role is refused with the SAME message as a wrong
+ * password. Telling a visitor at the student door "that is a staff account"
+ * would make the student form a way to discover which addresses are staff.
+ */
+function mpc_password_check(string $email, string $password, array $roles): array
+{
     mpc_session_start();
 
     $email = trim($email);
     $generic = 'That email address and password do not match an account.';
 
     if ($email === '' || $password === '') {
-        return $generic;
+        return [null, $generic];
     }
 
     if (mpc_login_is_rate_limited($email)) {
         mpc_log_login_attempt($email, null, false);
-        return 'Too many attempts. Wait ' . MPC_LOGIN_WINDOW_MINUTES
-            . ' minutes and try again, or call the office.';
+        return [null, 'Too many attempts. Wait ' . MPC_LOGIN_WINDOW_MINUTES
+            . ' minutes and try again, or call the office.'];
     }
 
     $stmt = mpc_db()->prepare(
-        "SELECT id, password_hash, role, status FROM users WHERE email = ?"
+        "SELECT id, password_hash, role, status, email_verified_at FROM users WHERE email = ?"
     );
     $stmt->execute([$email]);
     $user = $stmt->fetch();
@@ -487,14 +529,10 @@ function mpc_attempt_login(string $email, string $password): ?string
 
     if (! password_verify($password, $hash) || ! $user
         || $user['status'] !== 'active'
-        || ! in_array($user['role'], MPC_OFFICE_ROLES, true)) {
+        || ! in_array($user['role'], $roles, true)) {
         mpc_log_login_attempt($email, $user['id'] ?? null, false);
-        return $generic;
+        return [null, $generic];
     }
-
-    // New session id on privilege change, and last_login_at, both in the one
-    // helper the Google route also goes through.
-    mpc_establish_session((int) $user['id']);
 
     // Re-hash if the cost factor has moved on since this password was set.
     if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
@@ -502,9 +540,9 @@ function mpc_attempt_login(string $email, string $password): ?string
         $upd->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
     }
 
-    mpc_log_login_attempt($email, (int) $user['id'], true);
+    unset($user['password_hash']);
 
-    return null;
+    return [$user, null];
 }
 
 /** Ends the session and removes the cookie. */

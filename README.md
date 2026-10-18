@@ -150,10 +150,13 @@ Version Control is unavailable:
    `mpc.so` and `www.mpc.so` serve the same site, so register whichever host
    students actually land on, or both.
 
-   Sign-in is sign-in only: it lands on `account.php`, which names the student
-   and says plainly that there is no portal yet. Staff accounts cannot be
-   reached this way at all — see the Google sign-in section in `CLAUDE.md` for
-   why that refusal is deliberate.
+   Google sign-in lands on `account.php`, which names the student and links to
+   their lessons and quizzes. Students can also register with an email and a
+   password of their own (`register.php`) — see "Online courses" in
+   `CLAUDE.md`, and run `database/migrations/006-online-courses.sql` first.
+   Staff accounts cannot be reached by Google or by any student email at all —
+   see the Google sign-in section in `CLAUDE.md` for why that refusal is
+   deliberate.
 8. Schedule the backup in cPanel's Cron Jobs, once a night:
 
    ```

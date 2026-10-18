@@ -143,6 +143,24 @@ deployment:
     - cp -a quizzes.php $DEPLOYPATH/
     - cp -a quiz.php $DEPLOYPATH/
 
+    # Online courses: students' own accounts, and the lessons. Eight pages, all
+    # at the site root because the links emailed to students point there
+    # (mpc_site_url() in lib/student-auth.php). A missing one fails in a
+    # particular way worth knowing: mpc-login.html and mpc-forgot-password.html
+    # now POST to signin.php and forgot-password.php, so leaving those two out
+    # turns the site's only Log In button into a 404 — after the student has
+    # typed their password. The office half, admin/lessons.php, rides along
+    # with admin/ below; the tables ride along with nothing — run
+    # database/migrations/006-online-courses.sql by hand.
+    - cp -a signin.php $DEPLOYPATH/
+    - cp -a register.php $DEPLOYPATH/
+    - cp -a verify-email.php $DEPLOYPATH/
+    - cp -a forgot-password.php $DEPLOYPATH/
+    - cp -a reset-password.php $DEPLOYPATH/
+    - cp -a learn.php $DEPLOYPATH/
+    - cp -a course.php $DEPLOYPATH/
+    - cp -a lesson.php $DEPLOYPATH/
+
     # verify.php and the rewrite that makes mpc.so/verify work. The receipt slip
     # is printed with that URL on it, so the .htaccess is not optional cosmetics
     # — without it every printed receipt points at a 404.

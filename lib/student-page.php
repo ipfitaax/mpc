@@ -30,8 +30,13 @@ require_once __DIR__ . '/page.php';   // for e(), and the colour constants
  *
  * $current is a filename from the nav below, so the screen you are on is not a
  * link to itself.
+ *
+ * $user is null on the pages a student uses BEFORE they are signed in —
+ * sign in, register, confirm, reset. Those get the same look with a nav of
+ * their own and no sign-out button, so the moment of registering does not feel
+ * like being handed to a different website.
  */
-function mpc_student_page_head(string $title, array $user, string $current = ''): void
+function mpc_student_page_head(string $title, ?array $user, string $current = ''): void
 {
     $green   = MPC_GREEN;
     $text    = MPC_TEXT;
@@ -39,9 +44,18 @@ function mpc_student_page_head(string $title, array $user, string $current = '')
     $border  = MPC_BORDER;
     $red     = MPC_RED;
 
-    $nav = ['quizzes.php' => 'Quizzes', 'account.php' => 'Your account'];
+    $nav = $user
+        ? ['learn.php' => 'My courses', 'quizzes.php' => 'Quizzes', 'account.php' => 'Your account']
+        : ['signin.php' => 'Sign in', 'register.php' => 'Create account'];
 
     header('Content-Type: text/html; charset=utf-8');
+
+    // No other site may put these pages in a frame — a sign-in form inside
+    // someone else's page is how a click gets stolen. This is about who frames
+    // US; the lesson page embedding YouTube is the other direction and is not
+    // affected.
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
 
     echo <<<HTML
 <!DOCTYPE html>
@@ -59,6 +73,15 @@ function mpc_student_page_head(string $title, array $user, string $current = '')
   h1{color:{$heading};font-size:1.5rem;font-weight:800;margin:0 0 18px}
   h2{color:{$heading};font-size:1.05rem;font-weight:700;margin:0 0 10px}
   label{display:block;font-size:.85rem;font-weight:700;color:{$heading};margin-bottom:6px}
+  input[type=text],input[type=email],input[type=password],input[type=tel]{width:100%;
+       padding:12px 14px;border:1px solid {$border};border-radius:6px;font-size:1rem;
+       color:{$text};background:#fff;font-family:inherit}
+  .field{margin-bottom:16px}
+  .hint{color:#9aa09e;font-size:.85rem;margin:6px 0 0}
+  .msg{padding:12px 16px;border-radius:6px;margin:0 0 18px;font-weight:600}
+  .msg-ok{background:#eaf6f2;color:#1C8570}
+  .msg-bad{background:#fbeceb;color:{$red}}
+  .narrow{max-width:460px}
   .card{background:#fff;border:1px solid {$border};border-radius:6px;padding:28px;margin-bottom:20px}
   .muted{color:#9aa09e;font-size:.9rem}
   .ok{color:{$green};font-weight:700}
@@ -68,6 +91,8 @@ function mpc_student_page_head(string $title, array $user, string $current = '')
          font-family:inherit}
   button:hover{background:#1C8570;border-color:#1C8570}
   button[disabled]{opacity:.6;cursor:default}
+  button.linkbtn,button.linkbtn:hover{background:none;border:none;padding:0;color:{$green};
+         font-weight:600;font-size:.9rem;cursor:pointer}
   table{width:100%;border-collapse:collapse}
   th,td{text-align:left;padding:10px 12px;border-bottom:1px solid {$border};font-size:.93rem}
   th{font-weight:700;color:{$heading}}
@@ -96,11 +121,12 @@ HTML;
     // tool: a GET logout can be fired by any image tag on any page a student
     // opens, and doing that to somebody thirty minutes into an exam is worse
     // than an inconvenience.
-    echo '<form method="post" action="./account.php" style="margin:0">'
-       . '<input type="hidden" name="csrf" value="' . e(mpc_csrf_token()) . '">'
-       . '<button type="submit" name="signout" value="1" style="background:none;border:none;'
-       . 'padding:0;color:' . MPC_GREEN . ';font-weight:600;font-size:.9rem;cursor:pointer">'
-       . 'Sign out</button></form>';
+    if ($user) {
+        echo '<form method="post" action="./account.php" style="margin:0">'
+           . '<input type="hidden" name="csrf" value="' . e(mpc_csrf_token()) . '">'
+           . '<button type="submit" name="signout" value="1" class="linkbtn">'
+           . 'Sign out</button></form>';
+    }
 
     echo '</nav></div></header>'
        . '<main style="max-width:820px;margin:0 auto;padding:34px 24px 60px">'
@@ -131,7 +157,14 @@ function mpc_require_student(): array
     $user = mpc_current_user();
 
     if (! $user) {
-        header('Location: ./mpc-login.html', true, 302);
+        // To the PHP sign-in page rather than the static one, carrying where
+        // they were going: a student who follows a lesson link from WhatsApp
+        // should land on that lesson after signing in, not on a list.
+        $target = basename((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
+        $query  = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_QUERY);
+        $next   = $target . ($query !== '' ? '?' . $query : '');
+
+        header('Location: ./signin.php' . (mpc_safe_next($next) !== null ? '?next=' . rawurlencode($next) : ''), true, 302);
         exit;
     }
 
@@ -141,4 +174,27 @@ function mpc_require_student(): array
     }
 
     return $user;
+}
+
+/**
+ * A "?next=" destination, if it is a page on this site, else null.
+ *
+ * Only a bare page name at the site root with a plain query string — never a
+ * path, a scheme or a host. A sign-in page that redirects to any address it is
+ * handed is a link anyone can send a student that ends on a look-alike site
+ * with "please sign in again".
+ */
+function mpc_safe_next(string $next): ?string
+{
+    return preg_match('/^[a-z-]+\.php(\?[A-Za-z0-9=&_-]*)?$/', $next) ? $next : null;
+}
+
+/** A green or red notice on a student page. */
+function mpc_student_message(?string $text, bool $ok): void
+{
+    if ($text === null || $text === '') {
+        return;
+    }
+
+    echo '<p class="msg ' . ($ok ? 'msg-ok' : 'msg-bad') . '">' . e($text) . '</p>';
 }

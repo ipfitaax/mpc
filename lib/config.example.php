@@ -35,6 +35,11 @@
  *     GRANT UPDATE ON mpc_db.quiz_attempts TO 'mpc_app'@'localhost';
  *     GRANT DELETE ON mpc_db.intake_instructors TO 'mpc_app'@'localhost';
  *     GRANT UPDATE ON mpc_db.courses TO 'mpc_app'@'localhost';
+ *     GRANT UPDATE ON mpc_db.email_verifications TO 'mpc_app'@'localhost';
+ *     GRANT UPDATE ON mpc_db.password_resets TO 'mpc_app'@'localhost';
+ *     GRANT UPDATE, DELETE ON mpc_db.modules TO 'mpc_app'@'localhost';
+ *     GRANT UPDATE, DELETE ON mpc_db.lessons TO 'mpc_app'@'localhost';
+ *     GRANT DELETE ON mpc_db.lesson_progress TO 'mpc_app'@'localhost';
  *     FLUSH PRIVILEGES;
  *
  * users and enrollments get UPDATE because a student's phone number and an
@@ -95,6 +100,20 @@ return [
     //
     //   Production:  https://mpc.so/api/auth/google/callback.php
     //   Local XAMPP: http://localhost/mpc/api/auth/google/callback.php
+    //
+    // -----------------------------------------------------------------------
+    // Where links in student emails point. OPTIONAL.
+    // -----------------------------------------------------------------------
+    // Confirmation and password-reset emails carry a link back to this site.
+    // That address is NEVER taken from the request's Host header alone — a
+    // forged Host would put a genuine reset token into a link to someone else's
+    // site (see mpc_site_url() in lib/student-auth.php). Without this key the
+    // links use the host only if it is mpc.so, www.mpc.so or localhost, and
+    // https://mpc.so otherwise, which is right for production as it stands.
+    // Set it if the site ever answers on another name. Scheme and host, and a
+    // path only if the site lives in a subdirectory; no trailing slash.
+    //
+    // 'site_url' => 'https://mpc.so',
     //
     // -----------------------------------------------------------------------
     // The office's own address. OPTIONAL, and leave it out until it works.

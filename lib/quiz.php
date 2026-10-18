@@ -252,35 +252,12 @@ function mpc_student_quiz_access(int $userId, array $quiz): array
         return $deny('This quiz is not open yet. Your instructor publishes it when the class is ready to sit it.');
     }
 
-    // The enrolment this sitting happens under. A student could in principle
-    // hold two enrolments on two intakes of the same course — a repeat — so
-    // this takes the most recent, which is the one they are actually studying.
-    $stmt = mpc_db()->prepare(
-        'SELECT e.id, e.status, i.name AS intake_name
-           FROM enrollments e
-           JOIN intakes i ON i.id = e.intake_id
-          WHERE e.user_id = ? AND i.course_id = ?
-          ORDER BY i.starts_on DESC, e.id DESC
-          LIMIT 1'
+    $gate = mpc_student_course_gate(
+        $userId, (int) $quiz['course_id'], (string) ($quiz['course_title'] ?? ''), 'quiz'
     );
-    $stmt->execute([$userId, (int) $quiz['course_id']]);
-    $enrollment = $stmt->fetch();
 
-    if (! $enrollment) {
-        return $deny('You are not enrolled on ' . ($quiz['course_title'] ?? 'this course')
-                   . '. If you believe you are, call the office on +252 770 51 90 98.');
-    }
-
-    if ($enrollment['status'] !== 'active') {
-        return $deny('Your enrolment on ' . ($quiz['course_title'] ?? 'this course') . ' is '
-                   . $enrollment['status'] . ', so you cannot sit quizzes on it. '
-                   . 'Call the office on +252 770 51 90 98.');
-    }
-
-    $paid = mpc_enrollment_is_paid_up((int) $enrollment['id']);
-
-    if (! $paid['ok']) {
-        return $deny($paid['reason']);
+    if (! $gate['ok']) {
+        return $gate;
     }
 
     $used = mpc_quiz_attempts_used((int) $quiz['id'], $userId);
@@ -290,6 +267,59 @@ function mpc_student_quiz_access(int $userId, array $quiz): array
         return $deny($max === 1
             ? 'You have used your one attempt at this quiz. Your result is below.'
             : 'You have used all ' . $max . ' of your attempts at this quiz. Your result is below.');
+    }
+
+    return $gate;
+}
+
+/**
+ * Gates 2 and 3 above — an active enrolment on the course, and fees paid to
+ * this month — as one function, because lessons need exactly the same two.
+ *
+ * Returns the same shape as mpc_student_quiz_access(). $what is the noun the
+ * refusal uses ("quiz", "lesson"), so a student locked out of a video is not
+ * told about an exam.
+ *
+ * ONE GATE FOR BOTH, and that is the point of it being here rather than
+ * copied into lib/lessons.php. "Paid up" is the rule MPC chose for what a
+ * student may reach, and the day the quiz gate and the lesson gate disagree
+ * about it is the day the office cannot explain to a student why they can
+ * watch the lesson and not sit its exercise.
+ */
+function mpc_student_course_gate(int $userId, int $courseId, string $courseTitle, string $what): array
+{
+    $deny = static fn(string $why): array => ['ok' => false, 'reason' => $why, 'enrollment_id' => null];
+    $title = $courseTitle !== '' ? $courseTitle : 'this course';
+
+    // The enrolment this happens under. A student could in principle hold two
+    // enrolments on two intakes of the same course — a repeat — so this takes
+    // the most recent, which is the one they are actually studying.
+    $stmt = mpc_db()->prepare(
+        'SELECT e.id, e.status, i.name AS intake_name
+           FROM enrollments e
+           JOIN intakes i ON i.id = e.intake_id
+          WHERE e.user_id = ? AND i.course_id = ?
+          ORDER BY i.starts_on DESC, e.id DESC
+          LIMIT 1'
+    );
+    $stmt->execute([$userId, $courseId]);
+    $enrollment = $stmt->fetch();
+
+    if (! $enrollment) {
+        return $deny('You are not enrolled on ' . $title
+                   . '. If you believe you are, call the office on +252 770 51 90 98.');
+    }
+
+    if ($enrollment['status'] !== 'active') {
+        return $deny('Your enrolment on ' . $title . ' is '
+                   . $enrollment['status'] . ', so you cannot sit quizzes or open lessons on it. '
+                   . 'Call the office on +252 770 51 90 98.');
+    }
+
+    $paid = mpc_enrollment_is_paid_up((int) $enrollment['id'], $what);
+
+    if (! $paid['ok']) {
+        return $deny($paid['reason']);
     }
 
     return ['ok' => true, 'reason' => '', 'enrollment_id' => (int) $enrollment['id']];
@@ -314,7 +344,7 @@ function mpc_student_quiz_access(int $userId, array $quiz): array
  * student for the institute's paperwork. Missing data is not evidence of
  * non-payment.
  */
-function mpc_enrollment_is_paid_up(int $enrollmentId): array
+function mpc_enrollment_is_paid_up(int $enrollmentId, string $what = 'quiz'): array
 {
     require_once __DIR__ . '/ledger.php';
 
@@ -346,7 +376,7 @@ function mpc_enrollment_is_paid_up(int $enrollmentId): array
         'months_paid' => $monthsPaid,
         'reason'      =>
             'Your fees are paid up to month ' . $monthsPaid . ' of ' . (int) $row['fee_months']
-            . ', and month ' . $monthsDue . ' is now due, so this quiz is closed to you. '
+            . ', and month ' . $monthsDue . ' is now due, so this ' . $what . ' is closed to you. '
             . 'If you have already paid, the office may not have recorded it yet — '
             . 'bring your receipt or call +252 770 51 90 98 and it will be opened today.',
     ];

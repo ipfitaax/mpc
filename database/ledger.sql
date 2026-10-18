@@ -7,12 +7,14 @@
 -- Read this file top to bottom; the tables are ordered so foreign keys always
 -- point at something already created.
 --
--- THIS FILE IS THE DATABASE. Fourteen tables: the seven the payment ledger
--- needs, the one Google sign-in needs, and the six the quiz module needs. If it
--- is not here, it is not on the server.
+-- THIS FILE IS THE DATABASE. Nineteen tables: the seven the payment ledger
+-- needs, the one Google sign-in needs, the six the quiz module needs, and the
+-- five online courses need. If it is not here, it is not on the server.
 --
 --   users              students, instructors and office staff. One table, not three.
 --   social_accounts    a Google identity linked to a user
+--   email_verifications  one-time "confirm your email" links, hashed
+--   password_resets    one-time "choose a new password" links, hashed
 --   courses            the thing that is taught
 --   intakes            one running of a course
 --   enrollments        a student on one running of a course
@@ -23,11 +25,14 @@
 --   quiz_options       the choices, and which of them are right
 --   quiz_attempts      one sitting of one paper by one student
 --   quiz_answers       what they picked
+--   modules            a section of a course's online material
+--   lessons            one video and its notes, inside a module
+--   lesson_progress    which lessons a student has finished
 --   login_attempts     rate limiting and "was this account broken into"
 --   verify_attempts    failed public receipt lookups
 --
--- The rest of the portal — modules, lessons, recordings, attendance,
--- certificates, enquiries — is designed and reasoned about in
+-- The rest of the portal — recordings, attendance, certificates, enquiries —
+-- is designed and reasoned about in
 -- `future.sql`, and nothing creates it. That file is not dead weight: the
 -- thinking in it was paid for, and it is where those tables go when they are
 -- built. No table is defined in both files.
@@ -126,6 +131,65 @@ CREATE TABLE social_accounts (
   UNIQUE KEY uq_social_provider_user (provider, provider_user_id),
   KEY ix_social_user (user_id),
   CONSTRAINT fk_social_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- Email verification links.
+--
+-- Only the HASH of the token is stored. If the database is ever read by
+-- someone who should not have it, the rows are useless: a hash cannot be put
+-- back into a URL. Same reasoning as password_hash.
+--
+-- sha256 and not password_hash() for the token, and that is not a shortcut. A
+-- password is short and guessable, so it needs a slow hash; this token is 32
+-- random bytes, so nothing about guessing it gets easier when the hash is fast
+-- — and a fast, deterministic hash is what lets the link be looked up by an
+-- index rather than by trying every row.
+--
+-- Moved here from future.sql the day register.php started writing it. One
+-- change on the way across: the user index gained created_at, because "how
+-- many links has this person been sent in the last hour" is the question that
+-- stops the register form being used to flood somebody's inbox.
+CREATE TABLE email_verifications (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64)        NOT NULL,   -- sha256 of the token in the emailed link
+  expires_at DATETIME        NOT NULL,   -- 24 hours is plenty
+  used_at    DATETIME        NULL,       -- set on first use; a link works once
+  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_verify_token (token_hash),
+  KEY ix_verify_user (user_id, created_at),
+  CONSTRAINT fk_verify_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- "Forgot password" links. Same shape and the same hashing as above, with a
+-- one-hour life rather than a day: this link SETS a password, so a forwarded or
+-- shoulder-surfed copy is worth far more than a verification link is.
+--
+-- This is also how a student the office recorded at the desk gets into the
+-- website at all. That account has an email (if the desk typed one) and no
+-- password, so "forgot password" is the route to choosing their first one —
+-- and finishing it proves they own the address, so it verifies the email too.
+-- See lib/student-auth.php.
+--
+-- NEVER for office accounts. lib/student-auth.php issues these to students
+-- only, for the reason MPC_OFFICE_ROLES keeps Google sign-in away from them: a
+-- reset link is an email that can set a password, and an office password
+-- reaches the money ledger.
+CREATE TABLE password_resets (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64)        NOT NULL,
+  expires_at DATETIME        NOT NULL,   -- 1 hour
+  used_at    DATETIME        NULL,
+  created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_reset_token (token_hash),
+  KEY ix_reset_user (user_id, created_at),
+  CONSTRAINT fk_reset_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
@@ -388,11 +452,9 @@ CREATE TABLE intake_instructors (
 -- answer at four times that size. When it starts to hurt, the fix is a
 -- quiz_intakes table, not a second course_id.
 --
--- NO lesson_id, and the design in future.sql had one. `lessons` does not exist:
--- it is still in future.sql and nothing creates it. A foreign key to a table
--- that is not there fails at CREATE, and a bare column that never points at
--- anything is a field people fill in with a number that means nothing. Add it
--- back in the same commit that graduates `lessons`, and not before.
+-- NO lesson_id, and the design in future.sql had one. When `lessons`
+-- graduated the link went the other way instead — `lessons.quiz_id`, further
+-- down — and the argument for that is on the lessons table.
 --
 -- `is_published` is the catch between "I am writing this paper" and "the class
 -- can see it". A half-written quiz students can sit is worse than no quiz: it
@@ -532,6 +594,107 @@ CREATE TABLE quiz_answers (
   CONSTRAINT fk_ans_attempt  FOREIGN KEY (attempt_id)  REFERENCES quiz_attempts (id)  ON DELETE CASCADE,
   CONSTRAINT fk_ans_question FOREIGN KEY (question_id) REFERENCES quiz_questions (id) ON DELETE CASCADE,
   CONSTRAINT fk_ans_option   FOREIGN KEY (option_id)   REFERENCES quiz_options (id)   ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- ===========================================================================
+-- ONLINE COURSES
+-- ===========================================================================
+
+-- A section of a course's online material — "Week 1: Getting started".
+--
+-- Hung off the COURSE, like quizzes and for the same reason: every intake of a
+-- course watches the same lessons, so a lesson is recorded once and not again
+-- for the March class. An online student is enrolled on an intake like anyone
+-- else (the office makes one called "Online" for each course), and the intake
+-- is what carries their start date and therefore which month of fees is due.
+CREATE TABLE modules (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  course_id     BIGINT UNSIGNED NOT NULL,
+  title         VARCHAR(160)    NOT NULL,
+  summary       VARCHAR(400)    NULL,
+  position      SMALLINT        NOT NULL DEFAULT 0,
+
+  PRIMARY KEY (id),
+  KEY ix_modules_course (course_id, position),
+  CONSTRAINT fk_modules_course FOREIGN KEY (course_id) REFERENCES courses (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One lesson: a video, the notes under it, and optionally an exercise.
+--
+-- `youtube_id` IS THE ELEVEN-CHARACTER VIDEO ID, NOT A URL. The office pastes
+-- whatever YouTube link they have, and lib/lessons.php reduces it to the id or
+-- refuses it. The page then builds the embed address itself. Storing the URL
+-- as typed would put a string a person wrote straight into an <iframe src>,
+-- and the difference between a YouTube link and a javascript: one would be a
+-- check someone has to remember on every page that renders it. An id that can
+-- only be [A-Za-z0-9_-]{11} cannot be anything else.
+--
+-- WHAT UNLISTED YOUTUBE DOES AND DOES NOT PROTECT, decided 2026-10-18 and worth
+-- being plain about. Video files do not go on the shared host (see the note on
+-- `recordings` in future.sql: a class watching one recording is gigabytes of
+-- transfer and a PHP worker held for an hour). Unlisted YouTube costs nothing
+-- and copes with slow connections. The cost: the PAGE is behind the payment
+-- gate, the VIDEO is not. A paying student can copy the link and send it to a
+-- friend, and it will play. What the gate does guarantee is that the id never
+-- reaches a browser that is not allowed to watch — lib/lessons.php does not
+-- hand it to the page unless the gate said yes — so a link only leaks through
+-- someone who already had access. If that stops being good enough, the move is
+-- a host with signed, expiring URLs (Bunny Stream, Vimeo), and this column
+-- becomes a provider id.
+--
+-- `quiz_id` is the lesson's exercise, and it lives HERE rather than as
+-- quizzes.lesson_id as future.sql once drew it. One exercise per lesson is what
+-- the lesson page shows; the link is made on the lesson screen, where the
+-- instructor is thinking about the lesson; and the quiz tables, their authoring
+-- screen and their tests stay exactly as they were. ON DELETE SET NULL, so
+-- deleting a paper leaves the lesson standing without its exercise. The quiz
+-- must be on the same course, which lib/lessons.php checks; a foreign key
+-- cannot express that.
+--
+-- `is_published` for the same reason quizzes have it: a lesson with half its
+-- notes written and no video yet should not be in front of a class.
+--
+-- `is_free_preview` lets a registered student who has not paid see the
+-- teaching before paying. It answers "what is it actually like" better than
+-- any amount of marketing copy.
+CREATE TABLE lessons (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  module_id        BIGINT UNSIGNED NOT NULL,
+  title            VARCHAR(160)    NOT NULL,
+  body             MEDIUMTEXT      NULL,       -- notes, instructions, links; plain text
+  youtube_id       CHAR(11)        NULL,       -- NULL: a reading-only lesson
+  duration_minutes SMALLINT UNSIGNED NULL,
+  position         SMALLINT        NOT NULL DEFAULT 0,
+  is_free_preview  TINYINT(1)      NOT NULL DEFAULT 0,
+  is_published     TINYINT(1)      NOT NULL DEFAULT 0,
+  quiz_id          BIGINT UNSIGNED NULL,
+  created_at       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  KEY ix_lessons_module (module_id, position),
+  KEY ix_lessons_quiz (quiz_id),
+  CONSTRAINT fk_lessons_module FOREIGN KEY (module_id) REFERENCES modules (id) ON DELETE CASCADE,
+  CONSTRAINT fk_lessons_quiz   FOREIGN KEY (quiz_id)   REFERENCES quizzes (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Which lessons a student has marked as finished. The student presses the
+-- button; nothing infers it from the video, because an embedded player
+-- reporting progress needs YouTube's JavaScript API on the page, and a tick
+-- that appears by itself is a tick nobody believes.
+--
+-- A record of a student's own study, not of anything they were graded on, so
+-- the application may delete a row: un-ticking a lesson is a normal act.
+CREATE TABLE lesson_progress (
+  user_id      BIGINT UNSIGNED NOT NULL,
+  lesson_id    BIGINT UNSIGNED NOT NULL,
+  completed_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (user_id, lesson_id),
+  KEY ix_progress_lesson (lesson_id),
+  CONSTRAINT fk_prog_user   FOREIGN KEY (user_id)   REFERENCES users (id)   ON DELETE CASCADE,
+  CONSTRAINT fk_prog_lesson FOREIGN KEY (lesson_id) REFERENCES lessons (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 

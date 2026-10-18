@@ -357,18 +357,24 @@ function mpc_find_students(string $q): array
 {
     $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $q) . '%';
 
+    // Email too, since students can register themselves online. A student who
+    // registered and then pays at the desk already HAS an account; if the
+    // office cannot find it, they press "New student", the payment lands on a
+    // second record with no email, and the student signs in to a course list
+    // that stays empty however much they pay. Searching the address they give
+    // is what puts the money on the account they actually use.
     $stmt = mpc_db()->prepare(
-        'SELECT u.id, u.full_name, u.phone,
+        'SELECT u.id, u.full_name, u.phone, u.email,
                 GROUP_CONCAT(DISTINCT i.name ORDER BY i.starts_on DESC SEPARATOR ", ") AS intakes
            FROM users u
            LEFT JOIN enrollments e ON e.user_id = u.id
            LEFT JOIN intakes i     ON i.id = e.intake_id
-          WHERE u.role = "student" AND (u.full_name LIKE ? OR u.phone LIKE ?)
+          WHERE u.role = "student" AND (u.full_name LIKE ? OR u.phone LIKE ? OR u.email LIKE ?)
           GROUP BY u.id
           ORDER BY u.full_name
           LIMIT 25'
     );
-    $stmt->execute([$like, $like]);
+    $stmt->execute([$like, $like, $like]);
 
     return $stmt->fetchAll();
 }

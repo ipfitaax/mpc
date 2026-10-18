@@ -162,6 +162,16 @@ $owner->exec('GRANT DELETE ON ' . MPC_TEST_DB . ".intake_instructors TO '" . MPC
 // intakes behind it is history. OfficeTest asserts the DELETE is refused.
 $owner->exec('GRANT UPDATE ON ' . MPC_TEST_DB . ".courses TO '" . MPC_TEST_USER . "'@'localhost'");
 
+// Online courses — migrations/006. A spent link is set used, never deleted; it
+// is the record that someone proved they held an inbox. Course material is a
+// document and gets corrected. A lesson tick is the student's own and can be
+// taken back. StudentAuthTest asserts the token tables refuse DELETE.
+$owner->exec('GRANT UPDATE ON ' . MPC_TEST_DB . ".email_verifications TO '" . MPC_TEST_USER . "'@'localhost'");
+$owner->exec('GRANT UPDATE ON ' . MPC_TEST_DB . ".password_resets TO '" . MPC_TEST_USER . "'@'localhost'");
+$owner->exec('GRANT UPDATE, DELETE ON ' . MPC_TEST_DB . ".modules TO '" . MPC_TEST_USER . "'@'localhost'");
+$owner->exec('GRANT UPDATE, DELETE ON ' . MPC_TEST_DB . ".lessons TO '" . MPC_TEST_USER . "'@'localhost'");
+$owner->exec('GRANT DELETE ON ' . MPC_TEST_DB . ".lesson_progress TO '" . MPC_TEST_USER . "'@'localhost'");
+
 $owner->exec('FLUSH PRIVILEGES');
 
 // ---------------------------------------------------------------------------
@@ -193,6 +203,15 @@ require_once __DIR__ . '/../lib/quiz.php';
 require_once __DIR__ . '/../lib/catalogue.php';
 require_once __DIR__ . '/../lib/instructors.php';
 require_once __DIR__ . '/../lib/page.php';
+
+// Student email goes to $GLOBALS['mpc_test_outbox'] instead of mail(), and the
+// breach check stays off the internet. The only thing MPC_TESTING switches;
+// see mpc_testing() in lib/student-auth.php.
+const MPC_TESTING = true;
+$GLOBALS['mpc_test_outbox'] = [];
+
+require_once __DIR__ . '/../lib/student-auth.php';
+require_once __DIR__ . '/../lib/lessons.php';
 
 /** The owner connection, for fixtures and for asserting on things the app cannot see. */
 function test_owner(): PDO
@@ -236,6 +255,10 @@ function test_reset(): void
     $o->exec('DELETE FROM quizzes');
     $o->exec('DELETE FROM intake_instructors');
 
+    // Modules hang off courses too, for the same reason; lessons and ticks go
+    // with them. The token tables go with users, further down.
+    $o->exec('DELETE FROM modules');
+
     $o->exec('DELETE FROM intakes');
 
     // Courses ARE seeded, so only the ones a test made go. Every test course
@@ -249,4 +272,17 @@ function test_reset(): void
               SET MESSAGE_TEXT = 'payments is append-only: a payment row is never deleted'");
 
     $_SESSION = [];
+    $GLOBALS['mpc_test_outbox'] = [];
+}
+
+/** The token in the last email sent to $to, from its ?token= link, or null. */
+function test_last_token(string $to): ?string
+{
+    foreach (array_reverse($GLOBALS['mpc_test_outbox']) as $mail) {
+        if ($mail['to'] === $to && preg_match('/token=([0-9a-f]{64})/', $mail['body'], $m)) {
+            return $m[1];
+        }
+    }
+
+    return null;
 }
