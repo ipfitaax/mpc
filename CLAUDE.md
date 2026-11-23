@@ -353,10 +353,19 @@ move its `CREATE TABLE` and its comments across; do not copy them.
   a database that once ran `future.sql` has these tables in the old shape, and
   they must be checked empty and dropped before the CREATEs.
 
-Local dev database is **`mpc_db`** on XAMPP, which is **MariaDB 10.4**, not
-MySQL. That distinction matters: `CHECK` constraints are enforced on MariaDB
-10.2+ and silently ignored on MySQL 5.7, so a constraint that works here can
-vanish on the host. Confirm what the host runs before relying on one.
+Local dev database is **`mpc_db`** on XAMPP, which is **MariaDB 10.11** on the
+current machine (an earlier one ran 10.4), not MySQL. The host runs **MariaDB
+11.4** — read off the header of a phpMyAdmin export on 2026-11-23. That
+distinction matters: `CHECK` constraints are enforced on MariaDB 10.2+ and
+silently ignored on MySQL 5.7, so a constraint holds on both today only because
+both are MariaDB. If the host ever moves to MySQL, a constraint that works here
+can vanish there; re-check the export header before relying on one.
+
+A local `mpc_db` is loaded from such an export of production, which carries
+real students' names and phone numbers — never commit one. The dump has no
+`CREATE DATABASE`/`USE`, so it imports into whatever database you name; the
+restricted `mpc_app` user is not in it and must be created with the grants
+listed in `tests/bootstrap.php`, pointed at `mpc_db`.
 
 `payments` is **append-only** and three things enforce it, none sufficient
 alone:
