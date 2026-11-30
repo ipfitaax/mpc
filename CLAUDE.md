@@ -437,12 +437,16 @@ A test that cannot fail is worse than a missing one, because it is counted.
 
 ## Deploy Configuration (configured by /setup-deploy)
 
-- Platform: Namecheap/cPanel shared hosting, PHP 8.4, via **cPanel Git Version
-  Control** running `.cpanel.yml`
+- Platform: Namecheap/cPanel shared hosting (account `mpcsispq`), PHP 8.4,
+  MariaDB 11.4. Files go up by **upload**, following `.cpanel.yml`.
 - Production URL: https://mpc.so (https://www.mpc.so serves the same site)
-- Deploy workflow: `.cpanel.yml` — cPanel clones this repo to
-  `~/repositories/mpc`, outside the web root, and its tasks copy files into
-  `public_html`. Nothing is built; the repo is the deployment.
+- Deploy workflow: `.cpanel.yml` is the authoritative list of which file goes
+  where. It was written for cPanel to clone this repo to `~/repositories/mpc`
+  and copy from there, but **that route never landed**: the clone was made once
+  and has never pulled. Since 2026-10-13 deploys go by **upload** — a folder
+  built from `git archive HEAD`, laid out the way `.cpanel.yml` would lay it
+  out, sent by FTP or File Manager. Nothing is built; the repo is the
+  deployment.
 - Merge method: commits land directly on `main` (no PR flow in this repo)
 - Project type: static site plus small PHP endpoints, no build step
 
@@ -479,9 +483,13 @@ Manager.
 
 - Pre-merge: `composer test` and `php bin/selftest.php` — neither runs on the
   host, so a broken ledger only surfaces here
-- Deploy trigger: **manual, two clicks.** cPanel → Git Version Control → Manage
-  → *Update from Remote*, then *Deploy HEAD Commit*. A `git push` alone changes
-  nothing on mpc.so; that is a property of this host, not a misconfiguration.
+- Deploy trigger: **manual upload** (see Deploy workflow above). The Git route
+  would be two clicks — cPanel → Git Version Control → Manage → *Update from
+  Remote*, then *Deploy HEAD Commit* — and needs no code change if it is ever
+  made to work. Either way a `git push` alone changes nothing on mpc.so; that
+  is a property of this host, not a misconfiguration. An upload must include
+  the `build.txt` stamp by hand, or the stamp keeps naming the last commit that
+  carried one.
 - Deploy status: no CLI, but `.cpanel.yml` stamps the deployed SHA into
   `public_html/build.txt` as its last task, so
   `curl -s https://mpc.so/build.txt` answers "what is live?" without a cPanel
@@ -581,6 +589,10 @@ not distinguish "denied" from "missing". Check over SSH or in File Manager.
 
 ### First-time setup on the host (once)
 
+This is the Git route. It was done once on this account and never landed a
+deploy — the steps are kept for the day it is made to work, not as a
+description of how mpc.so is updated today.
+
 1. cPanel → **Git Version Control** → Create, clone URL
    `https://github.com/ipfitaax/mpc.git`, path `repositories/mpc`, branch `main`.
    Private repo: cPanel needs a deploy key or a token in the URL.
@@ -596,17 +608,22 @@ not distinguish "denied" from "missing". Check over SSH or in File Manager.
 anywhere that does. So the normal state of the first deploy of any schema change
 is **code present, tables absent** — and it lasts until a person notices.
 
-For the quiz module that means running, once, against the production database:
+For the quiz module that means running `database/migrations/004-assessment.sql`
+once against the production database — in phpMyAdmin's SQL tab, or with
+`mysql -u USER -p DBNAME < 004-assessment.sql` on a copy uploaded **outside**
+`public_html`. Not from `~/repositories/mpc`: that clone is stale, and its
+`database/` is whatever existed the day it was made.
 
-```
-cd ~/repositories/mpc
-export MPC_CONFIG=~/mpc-config.php
-mysql -u USER -p DBNAME < database/migrations/004-assessment.sql
-```
+Run it including the GRANT section at its bottom, with the user and database
+names edited. Skip the grants and the screens load, list papers, and refuse
+every edit — which reads as a code bug rather than a missing privilege.
 
-including the GRANT section at its bottom, with the user and database names
-edited. Skip the grants and the screens load, list papers, and refuse every
-edit — which reads as a code bug rather than a missing privilege.
+The GRANT sections need an account holding `GRANT OPTION`, and on this host
+that is hard to find: phpMyAdmin's `cpses_` user has ALL PRIVILEGES but no
+grant option, and cPanel's database screen only sets database-wide privileges.
+On 2026-10-18 the per-table grants had to go to Namecheap support as a ticket,
+and the first answer said done while `SHOW GRANTS` showed nothing had changed.
+**Check `SHOW GRANTS FOR` the app user afterwards; do not take done on trust.**
 
 `database/migrations/005-office-management.sql` is the same kind of chore, one
 line long: `UPDATE` on `courses`, for the Courses screen. Skip it and adding a
@@ -628,11 +645,21 @@ in `lib/lessons.php` name the migration on the office screens and tell students
 the feature is not switched on yet. That is a courtesy, not a substitute for
 running it.
 
-`bin/` and `database/` are still **not** deployed and should stay that way.
-cPanel clones the repo to `~/repositories/mpc`, so they are already on the host
-outside the web root — run them from there with `MPC_CONFIG` set, as above.
-Copying them into `public_html` would put a database dumper and the whole schema
+`bin/` and `database/` are still **never** deployed into `public_html`, and
+should stay that way: that would put a database dumper and the whole schema
 behind nothing but a deny rule, to gain nothing at all.
+
+Scripts from `bin/` run on the host from **`~/office.mpc.so/bin/`**, which has
+`lib/` beside it and finds `~/mpc-config.php` with no `MPC_CONFIG` needed
+(`cd ~/office.mpc.so && php bin/adduser.php …`). `.cpanel.yml` does not put
+them there; the upload adds them by hand, and as of 2026-11-29 **only
+`adduser.php` is on the host.** `selftest.php` and `backup.php` must be
+uploaded into the same folder before they can run, and a nightly cron pointed
+at a `backup.php` that is not there fails every night where nobody looks.
+`README.md` step 9 has the cron line.
+
+Do not use the `~/repositories/mpc` clone for any of this. It has never pulled,
+so its `bin/` would run old code against the live database.
 
 ## Skill routing
 
