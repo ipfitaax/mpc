@@ -44,21 +44,6 @@
   }
 }
 
-/* Hero slides: show the WHOLE photograph, not a crop of it.
-   The slides are 1408x680 (about 2.07:1) and the hero box is 600px tall, so
-   at a 1280px window the image rendered 618px high and the hero's
-   overflow:hidden ate the bottom of it. Narrower windows cut more. These are
-   photographs of MPC's own lab and students, so cropping them is throwing away
-   the thing that makes the page credible.
-   image-slot renders into shadow DOM, so ::part(image) is the only handle on
-   the <img> from out here. contain fits the whole frame inside the box; any
-   letterboxing lands on the hero's own #1d1f20 background and reads as
-   intentional rather than broken.
-   !important is doing real work here, not cargo cult: image-slot.js writes
-   "height:103.03%" as an INLINE style on the <img> to oversize it and crop the
-   overflow. An inline style outranks a ::part() rule, so without !important the
-   fit changes and the 18px overflow stays exactly where it was. */
-#home image-slot::part(image){width:100%!important;height:100%!important;object-fit:contain!important;object-position:center!important}
 *{box-sizing:border-box}
 body{margin:0}
 a{color:#24A68A}
@@ -102,27 +87,34 @@ h1,h2,h3,h4,header{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-ser
   </div>
 </header>
 
-<!-- HERO: image crossfade + rotating headline -->
-<section id="home" style="position:relative;min-height:clamp(460px,68vw,600px);display:flex;align-items:center;overflow:hidden;background:#1d1f20;scroll-margin-top:76px">
-  <sc-for list="{{ renderSlides }}" as="slide" hint-placeholder-count="3">
-    <div style="position:absolute;inset:0;opacity:{{ slide.opacity }};transition:opacity 1.4s ease">
-      <image-slot id="{{ slide.imgId }}" shape="rect" src="{{ slide.photo }}" placeholder="{{ slide.placeholder }}" style="width:100%;height:100%"></image-slot>
-      <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(29,31,32,.82) 0%,rgba(29,31,32,.45) 55%,rgba(29,31,32,.2) 100%);pointer-events:none"></div>
+<!-- HERO: MPC news — the current course announcement and its video.
+     This replaced a three-photo crossfade. The copy and the video id live in
+     `news` on the Component below; change them there, not here. The video is
+     embedded from youtube-nocookie.com, the same as lessons, and is stored as
+     the 11-character id only. Until an id is set the frame shows a still photo
+     with "Video coming soon", so the page is never an empty black box. -->
+<section id="home" style="position:relative;background:#1d1f20;scroll-margin-top:76px;padding:clamp(48px,7vw,88px) 0">
+  <div style="max-width:1140px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:{{ heroColumns }};gap:40px;align-items:center">
+    <div>
+      <span style="display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#7fd6c1;border-left:3px solid #24A68A;padding-left:10px;margin-bottom:16px">{{ news.eyebrow }}</span>
+      <h1 style="font-size:clamp(2rem,4.4vw,3rem);font-weight:800;letter-spacing:-.02em;color:#fff;line-height:1.22;margin:0 0 14px">{{ news.heading }}</h1>
+      <p style="font-size:clamp(.95rem,2.4vw,1.1rem);color:#e7e8e7;font-weight:600;max-width:560px;margin:0">{{ news.support }}</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:28px">
+        <a href="#apply-form" style="display:inline-block;padding:14px 28px;border-radius:6px;font-weight:700;font-size:.95rem;background:#24A68A;color:#fff;border:2px solid #24A68A;text-decoration:none" style-hover="background:#1C8570;border-color:#1C8570">Apply Now</a>
+        <a href="#programs" style="display:inline-block;padding:14px 28px;border-radius:6px;font-weight:700;font-size:.95rem;background:transparent;color:#fff;border:2px solid rgba(255,255,255,.6);text-decoration:none" style-hover="background:#fff;color:#1d1f20;border-color:#fff">Compare Our Programs</a>
+      </div>
     </div>
-  </sc-for>
-  <div style="position:relative;z-index:2;max-width:1140px;margin:0 auto;padding:0 24px;width:100%">
-    <div style="position:relative;min-height:clamp(200px,42vw,190px)">
-      <sc-for list="{{ renderSlides }}" as="slide" hint-placeholder-count="3">
-        <div style="position:absolute;left:0;right:0;top:0;opacity:{{ slide.opacity }};transition:opacity 1.4s ease">
-          <span style="display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#7fd6c1;border-left:3px solid #24A68A;padding-left:10px;margin-bottom:16px">{{ slide.eyebrow }}</span>
-          <h1 style="font-size:clamp(2rem,4.4vw,3rem);font-weight:800;letter-spacing:-.02em;color:#fff;line-height:1.22;margin:0 0 14px">{{ slide.heading }}</h1>
-          <p style="font-size:clamp(.9rem,2.4vw,1.1rem);color:#e7e8e7;font-weight:600;max-width:640px;margin:0">{{ slide.support }}</p>
+    <div style="position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#000;box-shadow:0 18px 40px rgba(0,0,0,.35)">
+      <sc-if value="{{ hasNewsVideo }}" hint-placeholder-val="{{ false }}">
+        <iframe src="{{ newsVideoSrc }}" title="{{ news.heading }}" style="position:absolute;inset:0;width:100%;height:100%;border:0" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" loading="lazy"></iframe>
+      </sc-if>
+      <sc-if value="{{ noNewsVideo }}" hint-placeholder-val="{{ true }}">
+        <img src="{{ news.poster }}" alt="Students in class at MPC" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block">
+        <div style="position:absolute;inset:0;background:rgba(29,31,32,.55);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;font-weight:700">
+          <svg width="56" height="56" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#24A68A"></circle><polygon points="10,8 16,12 10,16" fill="#fff"></polygon></svg>
+          <span>Video coming soon</span>
         </div>
-      </sc-for>
-    </div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:24px">
-      <a href="#apply-form" style="display:inline-block;padding:14px 28px;border-radius:6px;font-weight:700;font-size:.95rem;background:#24A68A;color:#fff;border:2px solid #24A68A;text-decoration:none" style-hover="background:#1C8570;border-color:#1C8570">Apply Now</a>
-      <a href="#programs" style="display:inline-block;padding:14px 28px;border-radius:6px;font-weight:700;font-size:.95rem;background:transparent;color:#fff;border:2px solid rgba(255,255,255,.6);text-decoration:none" style-hover="background:#fff;color:#1d1f20;border-color:#fff">Compare Our Programs</a>
+      </sc-if>
     </div>
   </div>
 </section>
@@ -805,21 +797,29 @@ h1,h2,h3,h4,header{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-ser
 </div>
 
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1000},&quot;showSomali&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Content&quot;},&quot;autoAdvance&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Hero&quot;}}">
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1000},&quot;showSomali&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Content&quot;}}">
 class Component extends DCLogic {
   state = {
-    slideIndex: 0, isNarrow: false, menuOpen: false, waOpen: false,
+    isNarrow: false, menuOpen: false, waOpen: false,
     // Form state. `message` empty means nothing has been said to the student
     // yet; `ok` decides whether it is said in green or in red.
     enquirySending: false, enquiryMessage: '', enquiryOk: false,
     newsletterSending: false, newsletterMessage: '', newsletterOk: false
   };
 
-  slides = [
-    { eyebrow: 'Practical IT Training in Mogadishu', heading: 'Start Your IT Career After High School', support: 'Learn practical technology skills in one year — or choose an intensive six-month program.', imgId: 'hero-slide-0', photo: 'uploads/img1.png', placeholder: 'Photo: students working on computers in class' },
-    { eyebrow: 'Learn By Doing It', heading: 'Build Skills You Can Actually Use', support: 'Hands-on labs, real projects, and instructors with industry experience.', imgId: 'hero-slide-1', photo: 'uploads/img2.png', placeholder: 'Photo: instructor guiding a student at a workstation' },
-    { eyebrow: 'Your Future Starts Here', heading: 'From Classroom to Career', support: 'CV preparation, portfolio building, and interview practice included.', imgId: 'hero-slide-2', photo: 'uploads/img3.jpg', placeholder: 'Photo: graduating students smiling together' }
-  ];
+  // The front-page news item. To announce a course: change the words, and
+  // paste the YouTube id of its video (the 11 characters after "v=" or after
+  // "youtu.be/") into youtubeId. Leave youtubeId empty and the frame shows the
+  // poster photo with "Video coming soon" instead of a broken player.
+  // The page does not gate the video, so put nothing here that is meant for
+  // paying students only — that belongs in a lesson.
+  news = {
+    eyebrow: 'MPC News · New Course',
+    heading: 'Excel with Claude AI Course',
+    support: 'Watch the introduction to see what you will learn, who the course is for, and how to join the next intake.',
+    youtubeId: 'ah8GUIxLNow',
+    poster: 'uploads/img1.png'
+  };
 
   navLinks = [
     { href: '#home', label: 'Home' },
@@ -972,7 +972,6 @@ class Component extends DCLogic {
   ];
 
   componentDidMount() {
-    if (this.props.autoAdvance ?? true) this.startTimer();
     if (window.location.hash) {
       const hash = window.location.hash;
       setTimeout(() => {
@@ -991,21 +990,7 @@ class Component extends DCLogic {
   // that actually reaches WhatsApp is a plain <a> inside the card, so the trip
   // to wa.me never depends on React state having behaved.
   toggleWhatsapp = () => this.setState(s => ({ waOpen: !s.waOpen }));
-  componentDidUpdate(prevProps) {
-    const wantsAuto = this.props.autoAdvance ?? true;
-    const wanted = prevProps.autoAdvance ?? true;
-    if (wantsAuto !== wanted) {
-      if (wantsAuto) this.startTimer(); else this.stopTimer();
-    }
-  }
-  componentWillUnmount() { this.stopTimer(); if (this.checkWidth) window.removeEventListener('resize', this.checkWidth); }
-  startTimer() {
-    this.stopTimer();
-    this.timer = setInterval(() => {
-      this.setState(s => ({ slideIndex: (s.slideIndex + 1) % this.slides.length }));
-    }, 5000);
-  }
-  stopTimer() { if (this.timer) clearInterval(this.timer); }
+  componentWillUnmount() { if (this.checkWidth) window.removeEventListener('resize', this.checkWidth); }
 
   // --- Forms -----------------------------------------------------------
   // Both handlers follow the same rule as the endpoints behind them: the
@@ -1083,7 +1068,10 @@ class Component extends DCLogic {
 
   renderVals() {
     const showSomali = this.props.showSomali ?? true;
-    const renderSlides = this.slides.map((s, i) => ({ ...s, opacity: i === this.state.slideIndex ? 1 : 0 }));
+    // Only an id of the right shape becomes a video address. Anything else (a
+    // pasted full URL, a typo) falls back to the poster rather than putting
+    // YouTube's error screen on the front page.
+    const newsId = /^[A-Za-z0-9_-]{11}$/.test(this.news.youtubeId) ? this.news.youtubeId : '';
     const faqs = this.faqs.map(f => ({ ...f, showSecondary: f.hasSecondary }));
     return {
       navLinks: this.navLinks,
@@ -1094,7 +1082,11 @@ class Component extends DCLogic {
       waOpen: this.state.waOpen,
       toggleWhatsapp: this.toggleWhatsapp,
       desktopNavDisplay: this.state.isNarrow ? 'none' : 'flex',
-      renderSlides,
+      news: this.news,
+      hasNewsVideo: newsId !== '',
+      noNewsVideo: newsId === '',
+      newsVideoSrc: 'https://www.youtube-nocookie.com/embed/' + newsId + '?rel=0',
+      heroColumns: this.state.isNarrow ? '1fr' : '1fr 1.15fr',
       showSomali,
       trust: this.trust,
       audience: this.audience,
